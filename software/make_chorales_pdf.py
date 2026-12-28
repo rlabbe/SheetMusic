@@ -15,6 +15,7 @@ import copy
 import html
 import json
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -279,14 +280,19 @@ if __name__ == "__main__":
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     parser.add_argument(
         "--output", type=Path, default=None,
-        help="merged PDF; default bach_chorales.pdf beside this script, or "
-             "bach_chorales_<voices>.pdf when --voices is not SATB")
+        help="merged PDF; default chorales.pdf beside this script, or "
+             "chorales_<voices>.pdf when --voices is not SATB")
     parser.add_argument("--musescore", type=Path, default=DEFAULT_MUSESCORE)
     parser.add_argument("--mutool", default="mutool")
     parser.add_argument(
         "--voices", default=VOICE_LETTERS,
         help="voices to include, as letters from SATB in any order: SB for "
              "soprano and bass, ATB for the lower three. Default SATB")
+    parser.add_argument(
+        "--keep-output", "--keep_output", action="store_true",
+        help="keep --out-dir, which holds the MusicXML files, per-chorale "
+             "PDFs, style file and MuseScore job file; by default the whole "
+             "directory is deleted on exit")
     args = parser.parse_args()
 
     requested = args.voices.upper()
@@ -313,55 +319,67 @@ if __name__ == "__main__":
         stale.unlink()
     args.output.unlink(missing_ok=True)
 
+    style_path = args.out_dir / "chorales.mss"
+    job_path = args.out_dir / "musescore_job.json"
+
     # Every problem is collected here and reported again at the end, so none
     # is lost in the MuseScore console output.
     problems = []
 
-    xml_paths = [xml_dir / f"{k.stem}.musicxml" for k in kern_files]
-    print(f"Converting {len(kern_files)} kern files to MusicXML, voices {voices}")
-    with ProcessPoolExecutor() as pool:
-        results = list(pool.map(convert_to_musicxml, kern_files, xml_paths,
-                                repeat(voices)))
-    for kern_path, file_problems in zip(kern_files, results):
-        for problem in file_problems:
-            problems.append(f"{kern_path.name}: {problem}")
-            print(f"  {problems[-1]}")
-    converted = [x for x in xml_paths if x.exists()]
+    try:
+        xml_paths = [xml_dir / f"{k.stem}.musicxml" for k in kern_files]
+        print(f"Converting {len(kern_files)} kern files to MusicXML, "
+              f"voices {voices}")
+        with ProcessPoolExecutor() as pool:
+            results = list(pool.map(convert_to_musicxml, kern_files, xml_paths,
+                                    repeat(voices)))
+        for kern_path, file_problems in zip(kern_files, results):
+            for problem in file_problems:
+                problems.append(f"{kern_path.name}: {problem}")
+                print(f"  {problems[-1]}")
+        converted = [x for x in xml_paths if x.exists()]
 
-    # One MuseScore process engraves every file. Starting MuseScore once per
-    # file costs several seconds each.
-    style_path = args.out_dir / "chorales.mss"
-    style_path.write_text(MUSESCORE_STYLE, encoding="utf-8")
-    pdf_paths = [pdf_dir / f"{x.stem}.pdf" for x in converted]
-    job = [{"in": str(x), "out": str(p)} for x, p in zip(converted, pdf_paths)]
-    job_path = args.out_dir / "musescore_job.json"
-    job_path.write_text(json.dumps(job, indent=1), encoding="utf-8")
-    print(f"Engraving {len(job)} scores with MuseScore")
-    result = subprocess.run(
-        [str(args.musescore), "-j", str(job_path), "-S", str(style_path)],
-        check=False,
-    )
-    if result.returncode != 0:
-        problems.append(f"MuseScore exited with code {result.returncode}")
-
-    # MuseScore's exit code does not identify which files failed.
-    engraved = []
-    for pdf_path in pdf_paths:
-        if pdf_path.exists():
-            engraved.append(pdf_path)
-        else:
-            problems.append(f"{pdf_path.stem}: MuseScore did not produce a PDF")
-
-    if engraved:
-        # Bare file names run from pdf_dir keep the command line under the
-        # Windows limit of 32767 characters.
-        output = args.output.resolve()
-        print(f"Merging {len(engraved)} PDFs into {output}")
-        subprocess.run(
-            [args.mutool, "merge", "-o", str(output), *[p.name for p in engraved]],
-            cwd=pdf_dir,
-            check=True,
+        # One MuseScore process engraves every file. Starting MuseScore once
+        # per file costs several seconds each.
+        style_path.write_text(MUSESCORE_STYLE, encoding="utf-8")
+        pdf_paths = [pdf_dir / f"{x.stem}.pdf" for x in converted]
+        job = [{"in": str(x), "out": str(p)} for x, p in zip(converted, pdf_paths)]
+        job_path.write_text(json.dumps(job, indent=1), encoding="utf-8")
+        print(f"Engraving {len(job)} scores with MuseScore")
+        result = subprocess.run(
+            [str(args.musescore), "-j", str(job_path), "-S", str(style_path)],
+            check=False,
         )
+        if result.returncode != 0:
+            problems.append(f"MuseScore exited with code {result.returncode}")
+
+        # MuseScore's exit code does not identify which files failed.
+        engraved = []
+        for pdf_path in pdf_paths:
+            if pdf_path.exists():
+                engraved.append(pdf_path)
+            else:
+                problems.append(f"{pdf_path.stem}: MuseScore did not produce a PDF")
+
+        if engraved:
+            # Bare file names run from pdf_dir keep the command line under the
+            # Windows limit of 32767 characters.
+            output = args.output.resolve()
+            print(f"Merging {len(engraved)} PDFs into {output}")
+            subprocess.run(
+                [args.mutool, "merge", "-o", str(output),
+                 *[p.name for p in engraved]],
+                cwd=pdf_dir,
+                check=True,
+            )
+    finally:
+        # Runs on success, on a reported problem and on an exception, so the
+        # out directory is never left behind unless --keep-output is given.
+        if not args.keep_output:
+            try:
+                shutil.rmtree(args.out_dir)
+            except OSError as e:
+                problems.append(f"cannot delete {args.out_dir}: {e}")
 
     print(f"{len(engraved)} of {len(kern_files)} chorales written")
     if problems:
