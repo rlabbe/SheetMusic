@@ -34,16 +34,34 @@ DEFAULT_OUT_DIR = HERE / "out"
 VOICE_LETTERS = "SATB"
 DEFAULT_MUSESCORE = Path(r"C:\Program Files\MuseScore 4\bin\MuseScore4.exe")
 
+# Page size and margins in inches. The PDF is read on screen, so the margins
+# are narrow. MuseScore stores the printable width rather than a right margin;
+# it is the page width less both side margins.
+PAGE_WIDTH = 8.5
+PAGE_HEIGHT = 11
+PAGE_MARGIN = 0.25
+
 # MuseScore style applied to every score. By default MuseScore 4 spreads the
 # systems of a short chorale down the whole page; this turns vertical
 # justification off and keeps the distance between systems near its minimum.
-# Distances are in staff spaces. MuseScore stretches the last system to the
-# full width once it fills more than lastSystemFillLimit of it (default 0.3);
-# 1 leaves a short last system at its natural spacing. The version matches the
-# style files shipped with MuseScore 4.7.
-MUSESCORE_STYLE = """<?xml version="1.0" encoding="UTF-8"?>
+# System distances are in staff spaces. MuseScore stretches the last system to
+# the full width once it fills more than lastSystemFillLimit of it (default
+# 0.3); 1 leaves a short last system at its natural spacing. Odd and even
+# pages get the same margins. The version matches the style files shipped
+# with MuseScore 4.7.
+MUSESCORE_STYLE = f"""<?xml version="1.0" encoding="UTF-8"?>
 <museScore version="4.70">
   <Style>
+    <pageWidth>{PAGE_WIDTH}</pageWidth>
+    <pageHeight>{PAGE_HEIGHT}</pageHeight>
+    <pagePrintableWidth>{PAGE_WIDTH - 2 * PAGE_MARGIN}</pagePrintableWidth>
+    <pageTwosided>0</pageTwosided>
+    <pageEvenLeftMargin>{PAGE_MARGIN}</pageEvenLeftMargin>
+    <pageOddLeftMargin>{PAGE_MARGIN}</pageOddLeftMargin>
+    <pageEvenTopMargin>{PAGE_MARGIN}</pageEvenTopMargin>
+    <pageEvenBottomMargin>{PAGE_MARGIN}</pageEvenBottomMargin>
+    <pageOddTopMargin>{PAGE_MARGIN}</pageOddTopMargin>
+    <pageOddBottomMargin>{PAGE_MARGIN}</pageOddBottomMargin>
     <enableVerticalSpread>0</enableVerticalSpread>
     <minSystemDistance>8.5</minSystemDistance>
     <maxSystemDistance>10</maxSystemDistance>
@@ -278,8 +296,8 @@ if __name__ == "__main__":
                      f"not {args.voices!r}")
     voices = "".join(v for v in VOICE_LETTERS if v in requested)
     if args.output is None:
-        name = ("bach_chorales.pdf" if voices == VOICE_LETTERS
-                else f"bach_chorales_{voices}.pdf")
+        name = ("chorales.pdf" if voices == VOICE_LETTERS
+                else f"chorales_{voices}.pdf")
         args.output = HERE / name
 
     kern_files = sorted(args.kern_dir.glob("*.krn"))
