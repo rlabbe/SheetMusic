@@ -1,0 +1,1 @@
+Based on Riemenschneider's edition. This is generated from a python script I haven't yet checked in, it is specific to my machine at the moment. All open source data and sw. I did no hand editing or verification, don't take anything here as 'gospel', no pun intended (okay, I intended it!)
